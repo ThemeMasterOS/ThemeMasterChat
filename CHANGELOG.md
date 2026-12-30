@@ -2,6 +2,20 @@
 
 All notable changes to ThemeMasterChat are documented here.
 
+## [0.1.2.0] - 2026-12-30
+
+### Added
+
+- `interruptable="auto"` (new default). The SIGINT handler is installed only when the chat object is created on the main thread and no custom handler is already installed.
+
+### Changed
+
+- Invalid `interruptable` values (`None`, `1`, `0`, and other strings such as `"Auto"`) now raise `ValueError`.
+
+### Fixed
+
+- `raise_for_status()` reports `RetryExceedMaxCount` instead of `IllegalFunctionCall` when retries are exhausted; the first error is preserved.
+
 ## [0.1.1.1] - 2026-11-28
 
 This release restores the original destination of YouTube redirect URLs used in chat navigation metadata.

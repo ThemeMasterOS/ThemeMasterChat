@@ -1,6 +1,5 @@
 import httpx
 import json
-import signal
 import time
 import traceback
 from concurrent.futures import CancelledError, ThreadPoolExecutor
@@ -11,6 +10,7 @@ from ..parser.live import Parser
 from .. import config
 from .. import exceptions
 from .. import util
+from .._interrupt import Interruptable, register_sigint_handler, validate_interruptable
 from ..paramgen import liveparam, arcparam
 from ..processors.default.processor import DefaultProcessor
 from ..processors.combinator import Combinator
@@ -39,10 +39,13 @@ class LiveChat:
     buffer : Buffer
         buffer of chat data fetched background.
 
-    interruptable : bool
-        Allows keyboard interrupts.
-        Set this parameter to False if your own threading program causes
-        the problem.
+    interruptable : bool or "auto" [default: "auto"]
+        Controls installation of the SIGINT (Ctrl+C) handler.
+        "auto" installs it only when the object is created on the main
+        thread and no custom SIGINT handler is already installed.
+        True always attempts installation and raises ValueError when
+        created off the main thread. False never installs a handler.
+        Any other value raises ValueError.
 
     callback : func
         function called periodically from _listen().
@@ -75,12 +78,12 @@ class LiveChat:
 
     _setup_finished = False
 
-    def __init__(self, video_id,
+    def __init__(self, video_id: str,
                  seektime=-1,
                  processor=DefaultProcessor(),
                  client = httpx.Client(http2=True),
                  buffer=None,
-                 interruptable=True,
+                 interruptable: Interruptable = "auto",
                  callback=None,
                  done_callback=None,
                  direct_mode=False,
@@ -89,6 +92,7 @@ class LiveChat:
                  logger=config.logger(__name__),
                  replay_continuation=None
                  ):
+        interruptable = validate_interruptable(interruptable)
         self._client = client
         self._video_id = util.extract_video_id(video_id)
         self.seektime = seektime
@@ -116,8 +120,8 @@ class LiveChat:
         self.continuation = replay_continuation
 
         self.exception = None
-        if interruptable:
-            signal.signal(signal.SIGINT, lambda a, b: self.terminate())
+        register_sigint_handler(
+            interruptable, lambda a, b: self.terminate(), logger=self._logger)
         self._setup()
 
     def _setup(self):

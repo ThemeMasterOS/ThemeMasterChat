@@ -84,6 +84,28 @@ while chat.is_alive():
 + YT API compatible chat processor ([CompatibleProcessor](https://github.com/taizan-hokuto/pytchat/wiki/CompatibleProcessor))
 
 
+## Interrupt handling
+
+`create()`, `LiveChat`, and `LiveChatAsync` accept an `interruptable`
+argument that controls whether a SIGINT (Ctrl+C) handler is installed.
+
+| Value | Behaviour |
+| --- | --- |
+| `"auto"` (default) | Install the handler only when the object is created on the main thread and no custom SIGINT handler is already installed. |
+| `True` | Always attempt to install the handler; raises `ValueError` when created off the main thread (previous behaviour). |
+| `False` | Never install a handler; you own interrupt handling. |
+
+Values other than these (for example `"Auto"`, `None`, or `1`) raise
+`ValueError`. `"auto"` is case-sensitive.
+
+The default used to be `True`. Creating a chat from a background thread no
+longer fails because of signal registration. `LiveChatAsync` is not fully
+safe to construct off the main thread: it still requires a current asyncio
+event loop, so create it from a thread where one is running. If you want
+Ctrl+C handling while constructing off-thread, install your own handler and
+pass `False`.
+
+
 ## Structure of Default Processor
 Each item can be got with `sync_items()` function.
 <table>

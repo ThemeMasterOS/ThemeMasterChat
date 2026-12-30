@@ -1,6 +1,5 @@
 import httpx
 import json
-import signal
 import time
 import traceback
 from ..parser.live import Parser
@@ -10,6 +9,7 @@ from ..paramgen import liveparam, arcparam
 from ..processors.default.processor import DefaultProcessor
 from ..processors.combinator import Combinator
 from .. import util
+from .._interrupt import Interruptable, register_sigint_handler, validate_interruptable
 
 headers = config.headers
 MAX_RETRY = 10
@@ -35,10 +35,13 @@ class PytchatCore:
         The client for connecting youtube.
         You can specify any customized httpx client (e.g. coolies, user agent).
 
-    interruptable : bool
-        Allows keyboard interrupts.
-        Set this parameter to False if your own multi-threading program causes
-        the problem.
+    interruptable : bool or "auto" [default: "auto"]
+        Controls installation of the SIGINT (Ctrl+C) handler.
+        "auto" installs it only when the object is created on the main
+        thread and no custom SIGINT handler is already installed.
+        True always attempts installation and raises ValueError when
+        created off the main thread. False never installs a handler.
+        Any other value raises ValueError.
 
     force_replay : bool
         force to fetch archived chat data, even if specified video is live.
@@ -60,17 +63,18 @@ class PytchatCore:
         Flag to stop getting chat.
     '''
 
-    def __init__(self, video_id,
+    def __init__(self, video_id: str,
                  seektime=-1,
                  processor=None,
                  client=None,
-                 interruptable=True,
+                 interruptable: Interruptable = "auto",
                  force_replay=False,
                  topchat_only=False,
                  hold_exception=True,
                  logger=config.logger(__name__),
                  replay_continuation=None
                  ):
+        interruptable = validate_interruptable(interruptable)
         self._client = client
         if client is None:
             self._client = httpx.Client(http2=True)
@@ -98,8 +102,8 @@ class PytchatCore:
         self._last_offset_ms = 0
         self._logger = logger
         self.continuation = replay_continuation
-        if interruptable:
-            signal.signal(signal.SIGINT, lambda a, b: self.terminate())
+        register_sigint_handler(
+            interruptable, lambda a, b: self.terminate(), logger=self._logger)
         self._setup()
 
     def _setup(self):
@@ -196,7 +200,8 @@ class PytchatCore:
         else:
             self._logger.error(f"[{self._video_id}]"
                                f"Exceeded retry count. Last error: {str(err)}")
-            self._raise_exception(exceptions.RetryExceedMaxCount())
+            raise exceptions.RetryExceedMaxCount(
+                f"Exceeded retry count. Last error: {str(err)}") from err
         return livechat_json
 
     def get(self):
@@ -226,4 +231,5 @@ class PytchatCore:
         self.terminate()
         if self._hold_exception is False:
             raise exception
-        self._exception_holder = exception
+        if self._exception_holder is None:
+            self._exception_holder = exception
